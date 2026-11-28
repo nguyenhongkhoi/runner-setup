@@ -11,7 +11,9 @@
 #
 # What it does (idempotent, safe to re-run):
 #   a) folder <workspaceq> (+ _watchdog, logs, .cache, .tmp)
-#   b) OpenSSH server: installed, Automatic, running, restart-on-failure, PowerShell as default shell
+#   b) OpenSSH server: installed, Automatic, running, restart-on-failure, DefaultShell = cmd /c by default
+#      (-LoginShell powershell to use PowerShell instead). cmd avoids loading a slow/broken login profile
+#      (e.g. an Anaconda hook that prints ParserError and adds seconds to every SSH login).
 #   c) code machine public key in administrators_authorized_keys (+ user authorized_keys), correct ACL
 #   d) firewall: 'sshd-radmin' = TCP 22 only from the code machine;
 #      'runner-isolate-in' = block ALL inbound from Radmin range 26.0.0.0/8 EXCEPT the code machine
@@ -32,6 +34,8 @@ param(
     [string]$WorkDir = "",
     [string]$CodeIP = "",
     [switch]$PasswordOff,
+    [ValidateSet('cmd','powershell')]
+    [string]$LoginShell = "cmd",
     [switch]$Check
 )
 
@@ -251,8 +255,16 @@ if (-not $Check) {
     Set-Service -Name sshd -StartupType Automatic
     Start-Service sshd
     sc.exe failure sshd reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null
-    New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell `
-        -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force | Out-Null
+    if ($LoginShell -eq 'cmd') {
+        New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell `
+            -Value "C:\Windows\System32\cmd.exe" -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShellCommandOption `
+            -Value "/c" -PropertyType String -Force | Out-Null
+    } else {
+        New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell `
+            -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force | Out-Null
+        Remove-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShellCommandOption -ErrorAction SilentlyContinue
+    }
 
     # c) keys
     if (-not (Test-Path $AdminKeys) -or -not (Select-String -Path $AdminKeys -SimpleMatch $PubKey -Quiet)) {
@@ -436,6 +448,9 @@ $rvRun = @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "H
 Res (-not $rvRun) "Radmin GUI hidden (no autostart)" $(if ($rvRun) { "Run key present" } else { "" })
 $pw = Select-String -Path $SshdCfg -Pattern '^\s*PasswordAuthentication\s+no' -Quiet
 if ($pw) { Res $true "PasswordAuthentication no" } else { Say "INFO  PasswordAuthentication still allowed (run with -PasswordOff after the AI logs in with the key)" }
+$dsh = (Get-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -ErrorAction SilentlyContinue).DefaultShell
+if ($dsh -match "cmd\.exe") { Res $true "login shell = cmd (/c)  no conda/profile on login" $dsh }
+else { Say ("INFO  DefaultShell = {0} (re-run setup to switch to cmd; avoids a slow/broken login profile)" -f $dsh) }
 
 # ================================================================ SUMMARY for the AI
 Say ""

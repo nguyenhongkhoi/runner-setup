@@ -15,7 +15,7 @@ Repo công khai, nên bên trong không có IP, tên user hay danh sách máy. I
    Expand-Archive $z "$env:TEMP\rs" -Force
    powershell -ExecutionPolicy Bypass -File "$env:TEMP\rs\runner-setup-main\setup_runner.ps1" -CodeIP <IP>
    ```
-   Không cần cài git. Lần đầu cài OpenSSH Server có thể mất vài phút. Muốn tự chọn ổ thì thêm `-WorkDir E:\workspaceq`.
+   Không cần cài git. Lần đầu cài OpenSSH Server có thể mất vài phút. Muốn tự chọn ổ thì thêm `-WorkDir E:\workspaceq`. Mặc định shell SSH là `cmd` (login nhanh, không dính profile conda); muốn dùng PowerShell làm shell mặc định thì thêm `-LoginShell powershell`.
 3. Gửi cho AI khối **`=== SUMMARY ===`** ở cuối màn hình, kèm khối `=== CHECK ===` nếu có dòng FAIL.
 4. **Đợi AI báo đã SSH vào được bằng key**, rồi chạy lại với `-PasswordOff` (từ đó chỉ còn vào được bằng key):
    ```powershell
@@ -31,7 +31,7 @@ Chỉ kiểm tra, không sửa gì: chạy với `-Check`. Chạy lại bao nhi�
 | Bước | Nội dung |
 |---|---|
 | a | Tạo thư mục làm việc `<ổ>:\workspaceq` (ổ không phải C, còn trống nhiều nhất) |
-| b | OpenSSH Server: Automatic, tự restart khi lỗi, shell mặc định là PowerShell |
+| b | OpenSSH Server: Automatic, tự restart khi lỗi, **shell mặc định là cmd (`/c`)** — tránh login nạp profile chậm/lỗi (vd Anaconda in ParserError mỗi lần SSH). Thêm `-LoginShell powershell` nếu muốn dùng PowerShell |
 | c | Public key của máy code vào `administrators_authorized_keys`, đặt đúng quyền |
 | d | Tường lửa `sshd-radmin`: cổng 22 chỉ nhận từ IP máy code. `runner-isolate-in`: chặn mọi kết nối vào từ dải Radmin `26.0.0.0/8`, trừ máy code |
 | e | Radmin: Automatic, tự restart, backup file, cấm user thường xóa. Lưu **gói MSI** và **bản sao registry** (danh tính, IP, network) để cài lại im lặng |
