@@ -35,7 +35,7 @@ Chỉ kiểm tra, không sửa gì: chạy với `-Check`. Chạy lại bao nhi�
 | c | Public key của máy code vào `administrators_authorized_keys`, đặt đúng quyền |
 | d | Tường lửa `sshd-radmin`: cổng 22 chỉ nhận từ IP máy code. `runner-isolate-in`: chặn mọi kết nối vào từ dải Radmin `26.0.0.0/8`, trừ máy code |
 | e | Radmin: Automatic, tự restart, backup file, cấm user thường xóa. Lưu **gói MSI** và **bản sao registry** (danh tính, IP, network) để cài lại im lặng |
-| f | **Watchdog**: 2 tác vụ SYSTEM, chạy lúc khởi động và mỗi 3 phút, lệch nhau 90 giây, canh chéo nhau |
+| f | **Watchdog**: 2 tác vụ SYSTEM (chạy lúc khởi động và mỗi 3 phút, lệch 90 giây, canh chéo nhau) **+ lớp 3 là một WMI permanent event subscription** tên `RunnerGuard` (chạy watchdog mỗi ~3 phút, độc lập Task Scheduler, lưu trong WMI repository nên sống qua khởi động lại). Cả 3 lớp dựng lại lẫn nhau khi thiếu |
 | g | Không ngủ, không hibernate khi cắm điện |
 | i | **Ẩn Radmin**: không tự mở giao diện, tắt icon khay. VPN vẫn chạy nhờ dịch vụ |
 | h | (`-PasswordOff`) chỉ cho vào bằng key |
@@ -51,10 +51,11 @@ Chỉ kiểm tra, không sửa gì: chạy với `-Check`. Chạy lại bao nhi�
 | Xóa, tắt hoặc sửa luật tường lửa | Tạo lại đúng như cũ |
 | Xóa key của máy code | Thêm lại |
 | Sửa `sshd_config` | Chép lại bản gốc, restart sshd |
-| Xóa 1 trong 2 tác vụ watchdog | Tác vụ còn lại đăng ký lại nó từ XML |
+| Xóa 1 hoặc **cả 2** tác vụ watchdog | Tác vụ còn lại, hoặc WMI (lớp 3), đăng ký lại từ XML |
+| Xóa WMI subscription `RunnerGuard` | Hai tác vụ tạo lại filter/consumer/binding |
 | Xóa thư mục backup trong `workspaceq` | Chép lại từ bản sao ẩn, và ngược lại |
 
-**Không tự sửa được:** cài lại Windows; một admin cố ý xóa **cùng lúc** cả 2 tác vụ lẫn cả 2 bản sao; bị kick hoặc ban khỏi network Radmin, hoặc network đổi mật khẩu; máy bị tắt hẳn (muốn tự bật lại khi có điện: BIOS → Restore on AC Power Loss = Power On).
+**Không tự sửa được:** cài lại Windows; một admin cố ý xóa **cùng lúc đủ 3 lớp** (2 tác vụ + WMI subscription `RunnerGuard`), hoặc xóa đủ mọi bản sao script (`workspaceq\_watchdog` + `C:\ProgramData\RunnerGuard`); bị kick hoặc ban khỏi network Radmin, hoặc network đổi mật khẩu; máy bị tắt hẳn (muốn tự bật lại khi có điện: BIOS → Restore on AC Power Loss = Power On).
 
 ## Máy code đổi IP Radmin
 
@@ -66,10 +67,13 @@ Script sửa cả 2 luật tường lửa **và IP trong watchdog**. Nếu khôn
 
 ## Gỡ bộ cài khỏi một máy
 
-Phải gỡ watchdog trước, nếu không nó sẽ dựng lại mọi thứ. Chạy PowerShell admin:
+Phải gỡ cả 3 lớp watchdog trước, nếu không chúng dựng lại mọi thứ. Chạy PowerShell admin:
 ```powershell
 Unregister-ScheduledTask -TaskName RunnerWatchdog -Confirm:$false
 Unregister-ScheduledTask -TaskName RunnerWatchdogB -Confirm:$false
+Get-WmiObject -Namespace root\subscription -Class __FilterToConsumerBinding | Where-Object { $_.Filter -like '*RunnerGuard*' } | Remove-WmiObject
+Get-WmiObject -Namespace root\subscription -Class CommandLineEventConsumer -Filter "Name='RunnerGuard'" | Remove-WmiObject
+Get-WmiObject -Namespace root\subscription -Class __EventFilter -Filter "Name='RunnerGuard'" | Remove-WmiObject
 Remove-Item -Recurse -Force C:\ProgramData\RunnerGuard
 ```
 Sau đó tùy ý xóa các luật `sshd-radmin`, `runner-isolate-in` và dòng key trong `C:\ProgramData\ssh\administrators_authorized_keys`.

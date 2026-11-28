@@ -216,6 +216,16 @@ foreach ($tn in '__TASK__', '__TASK__B') {
         Enable-ScheduledTask -TaskName $tn | Out-Null
     }
 }
+# k) Lop 3: WMI permanent event subscription (doc lap voi Task Scheduler) -> tao lai neu thieu
+$ns = 'root\subscription'; $gn = 'RunnerGuard'
+$wcmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "foreach($s in ''__WDDIR__\radmin_watchdog.ps1'',''__MIRROR__\_watchdog\radmin_watchdog.ps1''){if(Test-Path $s){& $s;break}}"'
+$wq = "SELECT * FROM __InstanceModificationEvent WITHIN 180 WHERE TargetInstance ISA 'Win32_PerfFormattedData_PerfOS_System'"
+$flt = Get-WmiObject -Namespace $ns -Class __EventFilter -Filter "Name='$gn'" -ErrorAction SilentlyContinue
+if (-not $flt) { $flt = Set-WmiInstance -Namespace $ns -Class __EventFilter -Arguments @{ Name = $gn; EventNamespace = 'root\cimv2'; QueryLanguage = 'WQL'; Query = $wq } }
+$con = Get-WmiObject -Namespace $ns -Class CommandLineEventConsumer -Filter "Name='$gn'" -ErrorAction SilentlyContinue
+if (-not $con) { $con = Set-WmiInstance -Namespace $ns -Class CommandLineEventConsumer -Arguments @{ Name = $gn; CommandLineTemplate = $wcmd; RunInteractively = $false } }
+$bnd = Get-WmiObject -Namespace $ns -Class __FilterToConsumerBinding -ErrorAction SilentlyContinue | Where-Object { $_.Filter -like "*$gn*" -and $_.Consumer -like "*$gn*" }
+if (-not $bnd -and $flt -and $con) { Set-WmiInstance -Namespace $ns -Class __FilterToConsumerBinding -Arguments @{ Filter = $flt; Consumer = $con } | Out-Null; Log 'WMI subscription RunnerGuard recreated' }
 '@
 $SshBak = Join-Path $WorkDir "sshd_backup"
 $Mirror = "C:\ProgramData\RunnerGuard"
@@ -366,6 +376,9 @@ if (-not $Check) {
     icacls $Mirror /inheritance:r /grant "*S-1-5-32-544:(OI)(CI)F" /grant "*S-1-5-18:(OI)(CI)F" /Q | Out-Null
     icacls (Join-Path $Mirror "*") /reset /T /C /Q | Out-Null
     attrib +h +s $Mirror | Out-Null
+
+    # k) run the watchdog once now so the WMI subscription (layer 3) and the mirror are in place immediately
+    & $WdFile *> $null
     Start-Sleep -Seconds 5
 }
 
@@ -412,6 +425,10 @@ foreach ($it in "_watchdog\radmin_watchdog.ps1", "radmin_backup\RvControlSvc.exe
 }
 $bArg = if ($tB) { ($tB.Actions | Select-Object -First 1).Arguments } else { "" }
 Res ($mirOk -and $bArg -like "*RunnerGuard*") "hidden mirror $Mirror (task B runs from it)"
+$wf = Get-WmiObject -Namespace "root\subscription" -Class __EventFilter -Filter "Name='RunnerGuard'" -ErrorAction SilentlyContinue
+$wc = Get-WmiObject -Namespace "root\subscription" -Class CommandLineEventConsumer -Filter "Name='RunnerGuard'" -ErrorAction SilentlyContinue
+$wb = Get-WmiObject -Namespace "root\subscription" -Class __FilterToConsumerBinding -ErrorAction SilentlyContinue | Where-Object { $_.Filter -like "*RunnerGuard*" -and $_.Consumer -like "*RunnerGuard*" }
+Res ([bool]$wf -and [bool]$wc -and [bool]$wb) "WMI subscription RunnerGuard (layer 3, independent of tasks)"
 $sl = powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE | Select-String "Current AC Power Setting Index"
 Res ([bool]($sl -match "0x00000000")) "no sleep on AC" "$sl".Trim()
 $rvRun = @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run") |
