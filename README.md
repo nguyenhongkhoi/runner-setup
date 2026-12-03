@@ -65,6 +65,21 @@ powershell -ExecutionPolicy Bypass -File "<thư mục repo>\doi_ip_may_code.ps1"
 ```
 Script sửa cả 2 luật tường lửa **và IP trong watchdog**. Nếu không sửa IP trong watchdog, watchdog sẽ đổi ngược lại.
 
+## Chép file lớn giữa hai máy chạy (máy nhận mạng yếu)
+
+Dùng khi một máy chạy không tải nổi gói (vd torch CUDA ~3,4 GB) còn máy chạy khác mạng tốt. Dữ liệu đi thẳng giữa hai máy chạy qua Radmin, không qua máy code.
+
+1. Máy gửi tải wheel cho bản Python của máy nhận (chỉ tải, không cài):
+   `wheels_download.ps1 -Python <venv>\Scripts\python.exe -Work <workspaceq> -Out <workspaceq>\_setup\peer\wheels -PyVer 3.11 -Torch 2.8.0 -Cuda cu128`
+2. Máy nhận mở ngoại lệ **tạm thời** cho đúng một IP máy gửi, một cổng:
+   `peer_allow.ps1 -PeerIP 26.x.x.x -Port 18765 -ExpireHours 24`. Script bỏ IP đó ra khỏi `runner-isolate-in`, thêm luật `runner-peer-in` (TCP cổng đó, chỉ từ IP đó), sửa luôn dải IP trong watchdog để watchdog không đổi ngược, và tạo tác vụ SYSTEM `RunnerPeerExpire` tự đóng khi hết giờ. Máy code luôn được giữ ngoài dải chặn.
+3. Máy nhận chạy `python -I peer_xfer.py serve --bind <IP Radmin của nó> --port 18765 --dir <thư mục nhận> --token <chuỗi bí mật>`; máy gửi chạy `python -I peer_xfer.py send --host <IP máy nhận> --port 18765 --dir <thư mục wheel> --token <chuỗi đó> --quit`. Gửi theo khúc 8 MB, đứt thì gửi tiếp từ chỗ dừng, kiểm sha256 từng file. Chỉ dùng thư viện chuẩn của Python.
+4. Máy nhận cài offline vào venv trong workspaceq rồi thử import + một phép nhân ma trận trên GPU:
+   `wheels_install.ps1 -Work <workspaceq> -Venv <workspaceq>\<venv> -Wheels <thư mục nhận> -BasePython <python gốc> -Packages "torch==2.8.0+cu128,numpy,..."`
+5. Đóng ngoại lệ: `peer_allow.ps1 -Remove`, sau đó xóa thư mục wheel ở cả hai máy.
+
+Trong lúc ngoại lệ đang mở, `setup_runner.ps1 -Check` sẽ báo FAIL ở dòng `runner-isolate-in`. Đó là điều mong đợi; sau `-Remove` dòng đó PASS lại.
+
 ## Gỡ bộ cài khỏi một máy
 
 Phải gỡ cả 3 lớp watchdog trước, nếu không chúng dựng lại mọi thứ. Chạy PowerShell admin:
